@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Black-Scholes: Bí Mật Định Giá Quyền Chọn</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; /* Dark background for night/snow theme */
+            color: #ecf0f1;
+            overflow: hidden; /* Prevent body scroll */
+        }
+
+        .slide-container {
+            width: 90%;
+            max-width: 1200px;
+            height: 85vh;
+            margin: 5vh auto;
+            background: rgba(18, 25, 34, 0.95);
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            padding: 30px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            transition: all 0.5s ease-in-out;
+        }
+
+        /* Styling cho Nút "Tuyết" */
+        .snow-button {
+            background-color: #5d5d67;
+            color: #ffffff;
+            font-weight: bold;
+            padding: 12px 24px;
+            border-radius: 9999px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 10px rgba(255, 255, 255, 0.3); /* Soft white glow */
+        }
+
+        .snow-button:hover {
+            background-color: #6c757d;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 10px rgba(0, 0, 0, 0.2), 0 2px 4px rgba(0, 0, 0, 0.1), 0 0 20px rgba(255, 255, 255, 0.5);
+        }
+        
+        /* Hiệu ứng Trực thăng */
+        #helicopter {
+            position: absolute;
+            top: 20px;
+            left: -200px; /* Start off-screen */
+            font-size: 50px;
+            transition: transform 0.1s linear;
+            z-index: 50;
+            opacity: 0.8;
+            pointer-events: none;
+        }
+
+        /* Custom style cho Calculator */
+        #calculator-panel {
+            background-color: rgba(30, 41, 59, 0.7);
+            padding: 20px;
+            border-radius: 10px;
+        }
+
+        /* Drag and Drop Styling */
+        .draggable {
+            background-color: #2c3e50;
+            padding: 10px;
+            margin: 5px;
+            border-radius: 8px;
+            cursor: grab;
+            display: inline-block;
+            transition: background-color 0.3s;
+        }
+
+        .dropzone {
+            background-color: #34495e;
+            padding: 15px;
+            margin-top: 10px;
+            border: 2px dashed #7f8c8d;
+            border-radius: 8px;
+            min-height: 80px;
+            text-align: center;
+        }
+
+        /* Confetti/Fireworks Canvas */
+        #fireworks-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 100;
+            pointer-events: none;
+            display: none;
+        }
+
+    </style>
+</head>
+<body onload="initApp()">
+
+    <!-- Máy Bay Trực Thăng -->
+    <div id="helicopter">🚁</div> 
+    
+    <!-- Canvas cho Hiệu ứng Pháo Hoa -->
+    <canvas id="fireworks-canvas"></canvas>
+
+    <div class="slide-container">
+        <h1 id="slide-title" class="text-3xl font-bold mb-4 text-center text-blue-300"></h1>
+        <div id="slide-content" class="flex-grow overflow-y-auto mb-6 p-4">
+            <!-- Nội dung slide sẽ được load tại đây -->
+        </div>
+
+        <!-- Panel Tương Tác (Chỉ hiển thị trên slide 16-20) -->
+        <div id="calculator-panel" class="hidden">
+            <h2 class="text-xl font-semibold mb-3 text-center text-yellow-300">Công Cụ Định Giá Nhanh Black-Scholes</h2>
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-4 items-end">
+                <div>
+                    <label class="block text-sm font-medium mb-1">Giá Cổ Phiếu ($S_0$)</label>
+                    <input type="number" id="input-s0" value="100" min="1" class="w-full p-2 rounded bg-gray-700 border-none text-white" oninput="updateCalculator()">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Giá Thực Hiện ($X$)</label>
+                    <input type="number" id="input-x" value="100" min="1" class="w-full p-2 rounded bg-gray-700 border-none text-white" oninput="updateCalculator()">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Thời Gian (Năm, $T$)</label>
+                    <input type="number" id="input-t" value="1" step="0.1" min="0.1" class="w-full p-2 rounded bg-gray-700 border-none text-white" oninput="updateCalculator()">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Lãi Suất (%, $r$)</label>
+                    <input type="number" id="input-r" value="5" step="0.1" min="0" max="100" class="w-full p-2 rounded bg-gray-700 border-none text-white" oninput="updateCalculator()">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Độ Biến Động (%, $\sigma$)</label>
+                    <input type="range" id="input-sigma" value="20" min="5" max="80" class="w-full h-8" oninput="updateCalculator()">
+                    <span id="sigma-value" class="text-sm block text-center mt-1">20%</span>
+                </div>
+            </div>
+            <div class="mt-4 text-center">
+                <h3 class="text-2xl font-bold">Giá Quyền Chọn (Call Option) Lý Thuyết:</h3>
+                <p id="result-c" class="text-5xl font-extrabold text-green-400 mt-2">$0.00</p>
+                <p class="text-sm text-gray-400 mt-1">Sử dụng công thức Black-Scholes-Merton</p>
+            </div>
+        </div>
+
+        <!-- Panel Kéo Thả (Chỉ hiển thị trên slide 27) -->
+        <div id="drag-drop-panel" class="hidden">
+            <h2 class="text-xl font-semibold mb-4 text-center text-pink-300">Kéo & Thả: Ôn Tập Biến Số</h2>
+            <div id="variables-container" class="flex justify-center space-x-4 mb-6">
+                <div class="draggable" draggable="true" id="drag-s0">Giá Cổ Phiếu ($S_0$)</div>
+                <div class="draggable" draggable="true" id="drag-x">Giá Thực Hiện ($X$)</div>
+                <div class="draggable" draggable="true" id="drag-sigma">Độ Biến Động ($\sigma$)</div>
+                <div class="draggable" draggable="true" id="drag-t">Thời Gian ($T$)</div>
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+                <div class="dropzone" data-variable="s0">
+                    <p class="text-lg font-medium text-blue-200">Giá Thị Trường Hiện Tại</p>
+                </div>
+                <div class="dropzone" data-variable="x">
+                    <p class="text-lg font-medium text-blue-200">Giá Mua/Bán Đã Hẹn</p>
+                </div>
+                <div class="dropzone" data-variable="sigma">
+                    <p class="text-lg font-medium text-blue-200">Sự "Nảy Lửa" Của Cổ Phiếu</p>
+                </div>
+                <div class="dropzone" data-variable="t">
+                    <p class="text-lg font-medium text-blue-200">Bao Lâu Nữa Hết Hạn</p>
+                </div>
+            </div>
+            <p id="drag-drop-feedback" class="text-center mt-4 text-lg font-bold text-red-400"></p>
+        </div>
+
+
+        <!-- Thanh Điều Hướng -->
+        <div class="flex justify-between items-center pt-4 border-t border-gray-700">
+            <button onclick="prevSlide()" class="snow-button">← Trang Trước</button>
+            <span id="slide-number" class="text-lg font-medium text-gray-400">Trang 1/30</span>
+            <button onclick="nextSlide()" class="snow-button">Trang Sau →</button>
+        </div>
+    </div>
+
+<script>
+    // Định nghĩa các biến toàn cục
+    let currentSlide = 1;
+    const totalSlides = 30;
+
+    // --- Các Hàm Toán Học Cần Thiết cho Black-Scholes ---
+
+    // 1. Phân phối tích lũy chuẩn (Cumulative Standard Normal Distribution - N(x))
+    // Sử dụng hàm Error Function (erf) để tính xấp xỉ N(x)
+    function N(x) {
+        // constants
+        const a1 = 0.31938153;
+        const a2 = -0.356563782;
+        const a3 = 1.781477937;
+        const a4 = -1.821255978;
+        const a5 = 1.330274429;
+        const p = 0.2316419;
+        const c = 0.39894228; // 1/sqrt(2*pi)
+
+        if (x >= 0.0) {
+            const t = 1.0 / (1.0 + p * x);
+            const b = c * Math.exp((-x) * (x) / 2.0);
+            return (1.0 - b * ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t);
+        } else {
+            const t = 1.0 / (1.0 + p * (-x));
+            const b = c * Math.exp((-x) * (x) / 2.0);
+            return (b * ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t);
+        }
+    }
+
+    // 2. Hàm tính Black-Scholes (Call Option Price)
+    function calculateBSM(S, X, T, r, sigma) {
+        // Đổi r và sigma từ % sang số thập phân
+        r = r / 100;
+        sigma = sigma / 100;
+
+        if (T <= 0 || sigma <= 0) return 0;
+
+        const d1_numerator = Math.log(S / X) + (r + (sigma * sigma) / 2) * T;
+        const d1_denominator = sigma * Math.sqrt(T);
+        const d1 = d1_numerator / d1_denominator;
+
+        const d2 = d1 - d1_denominator;
+
+        const callPrice = S * N(d1) - X * Math.exp(-r * T) * N(d2);
+        
+        return callPrice > 0 ? callPrice : 0;
+    }
+
+    // --- Nội Dung 30 Trang Chiếu (Rút gọn các trang chỉ để lại tiêu đề cho dễ quản lý) ---
+
+    const slideContentData = [
+        {
+            title: "Trang 1: BLACK-SCHOLES: BÍ MẬT ĐỊNH GIÁ QUYỀN CHỌN",
+            html: "<p class='text-2xl mt-8 text-center'>Công thức đã làm thay đổi cả Phố Wall. Nhưng Black-Scholes-Merton là gì?</p><p class='text-xl mt-4 text-center text-gray-400'>Hôm nay, chúng ta sẽ 'giải mã' nó theo cách đơn giản nhất!</p><p class='text-sm text-right mt-16'>*Chú thích: Đây là phiên bản Call Option kiểu Châu Âu.</p>"
+        },
+        { title: "Trang 2: NGUỒN GỐC: 'BẢO HIỂM' CHO CỔ PHIẾU", html: "Từ năm 1973, thị trường tài chính cần một cách 'chuẩn' để định giá các hợp đồng Quyền Chọn (Options). Hãy tưởng tượng nó như việc mua bảo hiểm cho một cổ phiếu." },
+        { title: "Trang 3: AI ĐÃ PHÁT MINH? BỘ BA THIÊN TÀI", html: "Công thức ban đầu được tạo ra bởi **Fischer Black** và **Myron Scholes**. Sau đó, **Robert C. Merton** đã hoàn thiện nó. Scholes và Merton đã đoạt giải Nobel Kinh tế 1997. Black, không may, đã qua đời trước đó." },
+        { title: "Trang 4: GIÁ TRỊ KINH TẾ: CUỘC CÁCH MẠNG", html: "Trước BSM, định giá Quyền Chọn là một trò chơi may rủi. BSM mang lại sự chính xác, giúp thị trường Phái sinh (Derivatives) phát triển bùng nổ, tạo ra công cụ quản lý rủi ro tỷ đôla cho các tập đoàn lớn." },
+        { title: "Trang 5: TẠI SAO PHẢI LÀM PHỨC TẠP?", html: "Mục tiêu: Tìm **GIÁ HỢP LÝ (C)** mà bạn nên trả ngay hôm nay cho một quyền được thực hiện trong tương lai. Giá này phải phản ánh mọi rủi ro có thể xảy ra." },
+        { title: "Trang 6: CÔNG THỨC TRỌNG TÂM", html: "<p class='text-4xl text-center my-8 font-mono text-pink-400'>$C = S_0 N(d_1) - X e^{-rT} N(d_2)$</p><p class='text-xl text-center'>Đừng sợ! Chúng ta sẽ đi qua từng 'món ăn' trong công thức này.</p>" },
+        { title: "Trang 7: BIẾN SỐ 1: GIÁ CỔ PHIẾU HIỆN TẠI ($S_0$)", html: "Đây là **giá thị trường của cổ phiếu ngay lúc này**. Cổ phiếu càng đắt, Quyền Chọn mua (Call Option) càng có giá trị hơn. (Hiển nhiên!)" },
+        { title: "Trang 8: BIẾN SỐ 2: GIÁ THỰC HIỆN ($X$)", html: "Đây là **giá bạn HẸN SẼ MUA** trong tương lai. Giá $X$ càng thấp so với $S_0$, Quyền Chọn càng 'hời' và càng đắt." },
+        { title: "Trang 9: BIẾN SỐ 3: THỜI GIAN ĐÁO HẠN ($T$)", html: "Đây là **thời gian còn lại** cho đến khi quyền mua/bán của bạn hết hạn. **Thời gian CÀNG DÀI,** Quyền Chọn CÀNG ĐẮT, vì có nhiều cơ hội để cổ phiếu tăng giá hơn." },
+        { title: "Trang 10: BIẾN SỐ 4: LÃI SUẤT PHI RỦI RO ($r$)", html: "Đây là lãi suất bạn có thể kiếm được từ tiền gửi ngân hàng. $r$ tăng $\rightarrow$ chi phí cơ hội cao hơn $\rightarrow$ giá Call Option tăng nhẹ." },
+        { title: "Trang 11: BIẾN SỐ 'ẨN': ĐỘ BIẾN ĐỘNG ($\sigma$)", html: "Đây là biến số **QUAN TRỌNG NHẤT**! $\sigma$ đo lường sự 'nhảy múa' của giá cổ phiếu. Cổ phiếu càng 'điên', Quyền Chọn càng đắt. (Giống như bảo hiểm cho chiếc xe đua đắt hơn xe thường)." },
+        { title: "Trang 12: ĐỘ BIẾN ĐỘNG ($\sigma$): NÓ LÀ GÌ?", html: "Nói đơn giản: Nó là thước đo **mức độ thay đổi giá hàng ngày** của cổ phiếu. Cổ phiếu 'Bình Yên' có $\sigma$ thấp. Cổ phiếu 'Cực Kỳ Náo Động' có $\sigma$ cao." },
+        { title: "Trang 13: HÀM PHÂN PHỐI ($N(d)$): MÀU NHIỆM CỦA XÁC SUẤT", html: "Hàm $N(d_1)$ và $N(d_2)$ là xác suất để cổ phiếu kết thúc ở mức **có lời**. Đây là nơi Toán học 'biến hình' thành Tiền bạc." },
+        { title: "Trang 14: VAI TRÒ CỦA $d_1$ và $d_2$", html: "Đây là hai biến số 'tổng hợp' gộp tất cả các yếu tố ($S_0, X, T, r, \sigma$) lại, sau đó dùng hàm $N()$ để 'tra cứu' xác suất." },
+        { title: "Trang 15: TÓM TẮT: 6 YẾU TỐ QUYẾT ĐỊNH GIÁ", html: "Hãy nhớ 6 'đầu vào' này: $S_0, X, T, r, \sigma$ (và $C$ là 'đầu ra'). Nếu thay đổi bất kỳ yếu tố nào, giá $C$ sẽ thay đổi." },
+        // --- Bắt đầu Slide Tương Tác: Calculator ---
+        { title: "Trang 16: THỰC HÀNH 1: BẮT ĐẦU VỚI CỔ PHIẾU 'ỔN ĐỊNH'", html: "Dùng bảng bên dưới! Hãy giữ $\sigma$ ở mức thấp (20%) và xem giá Quyền Chọn thay đổi thế nào khi bạn tăng $S_0$ (Giá Hiện Tại) lên cao hơn $X$ (Giá Hẹn Mua)." },
+        { title: "Trang 17: THỰC HÀNH 2: SỨC MẠNH CỦA BIẾN ĐỘNG (VOLATILITY)", html: "Hãy cố định $S_0 = 100$ và $X = 100$. Bây giờ, kéo $\sigma$ (Độ Biến Động) lên mức 70-80%... Bạn có thấy Giá Quyền Chọn $C$ tăng vọt không? Đây chính là lý do." },
+        { title: "Trang 18: THỰC HÀNH 3: VAI TRÒ CỦA THỜI GIAN", html: "Hãy so sánh $T=0.2$ (2 tháng) và $T=2$ (2 năm). Với cùng một mức $S_0$ và $X$, quyền chọn dài hạn đắt hơn rất nhiều. **Thời gian là Vàng** trong thị trường Options." },
+        { title: "Trang 19: LUẬT NGÓN TAY CÁI (Layman Language)", html: "Giá quyền chọn cao khi: 1. Cổ phiếu đang đắt ($S_0$ cao). 2. Hẹn mua với giá rẻ ($X$ thấp). 3. Cổ phiếu 'điên' ($\sigma$ cao). 4. Có nhiều thời gian ($T$ dài)." },
+        { title: "Trang 20: TÁC ĐỘNG CỦA CÁC BIẾN SỐ", html: "Các biến số $S_0, T, \sigma$ đều có mối quan hệ **thuận** với $C$. Biến số $X$ có mối quan hệ **nghịch** với $C$. Hãy tự kiểm chứng lại trên công cụ!" },
+        // --- Ứng dụng Thực tế ---
+        { title: "Trang 21: ỨNG DỤNG THỰC TẾ 1: NHÀ QUẢN LÝ QUỸ (HEDGING)", html: "Một quỹ đầu tư mua Quyền Chọn Bán (Put Option) để **bảo vệ danh mục** của họ khỏi sụp đổ (giống như mua bảo hiểm hỏa hoạn cho nhà). BSM giúp họ biết phí bảo hiểm đó là bao nhiêu." },
+        { title: "Trang 22: ỨNG DỤNG THỰC TẾ 2: CHỦ DOANH NGHIỆP (PHÁT HÀNH Q.CHỌN)", html: "Nhiều công ty cấp Quyền Chọn Cổ Phiếu (ESOP) cho nhân viên. BSM là công cụ chuẩn mực để tính giá trị của khoản bồi thường này trên sổ sách kế toán." },
+        { title: "Trang 23: ỨNG DỤNG THỰC TẾ 3: NHÀ ĐẦU CƠ (SPECULATION)", html: "Trader dùng BSM để tìm ra các Quyền Chọn đang bị định giá **thấp hơn** (Undervalued) hoặc **cao hơn** (Overvalued) thị trường. Mua 'hàng rẻ', bán 'hàng đắt'." },
+        { title: "Trang 24: GIÁ TRỊ KINH TẾ (TỔNG KẾT)", html: "BSM tạo ra **ngôn ngữ chung** cho tài chính. Nhờ có nó, rủi ro có thể được đo lường, định giá và giao dịch trên toàn cầu một cách hiệu quả." },
+        { title: "Trang 25: TẠI SAO BSM VẪN CÒN PHỔ BIẾN?", html: "Dù có những hạn chế (như giả định lãi suất không đổi), BSM vẫn là nền tảng (benchmark) cho mọi mô hình định giá phái sinh hiện đại." },
+        { title: "Trang 26: TỔNG KẾT: BLACK-SCHOLES DỄ HƠN BẠN NGHĨ", html: "Nó chỉ là một công cụ toán học để tìm ra mức giá công bằng cho 'quyền' mua hoặc bán một thứ gì đó trong tương lai, dựa trên rủi ro của thị trường." },
+        // --- Bắt đầu Slide Tương Tác: Drag and Drop ---
+        { title: "Trang 27: ÔN TẬP NHANH: KÉO VÀ THẢ", html: "Hãy kéo thả các biến số vào ô định nghĩa đúng của nó ở phía dưới. Kiểm tra xem bạn đã nhớ được vai trò của từng 'người hùng' trong công thức chưa nhé!" },
+        { title: "Trang 28: CHIA TAY: CẢM ƠN VÀ CHÚC MỪNG!", html: "Bạn đã vượt qua một trong những công thức phức tạp nhất trong giới Tài chính! Hãy chia sẻ kiến thức này với mọi người!" },
+        { title: "Trang 29: PHÁO HOA ĂN MỪNG!", html: "Chuẩn bị cho màn pháo hoa chúc mừng thành tựu học tập của bạn! (Hãy bấm Trang Sau lần cuối cùng để kích hoạt)." },
+        { title: "Trang 30: THÀNH CÔNG RỰC RỠ!", html: "Xin chúc mừng! Bạn đã hoàn thành bài giảng về Black-Scholes-Merton. Chúc bạn áp dụng kiến thức này vào thực tế thành công!" }
+    ];
+
+    // --- Logic Ứng Dụng ---
+
+    function initApp() {
+        // Tải slide đầu tiên
+        loadSlide(currentSlide);
+        // Khởi tạo animation trực thăng
+        animateHelicopter();
+        // Khởi tạo Drag & Drop
+        initDragAndDrop();
+        // Cập nhật Calculator lần đầu
+        updateCalculator();
+    }
+
+    function loadSlide(index) {
+        if (index < 1 || index > totalSlides) return;
+        currentSlide = index;
+
+        const data = slideContentData[index - 1];
+        document.getElementById('slide-title').innerHTML = data.title;
+        document.getElementById('slide-content').innerHTML = data.html;
+        document.getElementById('slide-number').textContent = `Trang ${currentSlide}/${totalSlides}`;
+
+        // Ẩn/Hiện Panel Tương Tác (Calculator)
+        const calcPanel = document.getElementById('calculator-panel');
+        if (index >= 16 && index <= 20) {
+            calcPanel.classList.remove('hidden');
+            updateCalculator(); // Cập nhật lại khi hiển thị
+        } else {
+            calcPanel.classList.add('hidden');
+        }
+        
+        // Ẩn/Hiện Panel Kéo Thả (Drag and Drop)
+        const dndPanel = document.getElementById('drag-drop-panel');
+        if (index === 27) {
+            dndPanel.classList.remove('hidden');
+        } else {
+            dndPanel.classList.add('hidden');
+        }
+
+        // Kích hoạt Pháo Hoa ở trang 30
+        const fireworksCanvas = document.getElementById('fireworks-canvas');
+        if (index === 30) {
+            fireworksCanvas.style.display = 'block';
+            startFireworks();
+        } else {
+            fireworksCanvas.style.display = 'none';
+            stopFireworks();
+        }
+    }
+
+    function nextSlide() {
+        loadSlide(currentSlide + 1);
+    }
+
+    function prevSlide() {
+        loadSlide(currentSlide - 1);
+    }
+
+    // --- Logic Máy Bay Trực Thăng ---
+
+    let helicopterX = -200;
+    let helicopterDirection = 1; // 1: phải, -1: trái
+    const helicopterElement = document.getElementById('helicopter');
+
+    function animateHelicopter() {
+        const containerWidth = window.innerWidth;
+        const speed = 2; // Tốc độ di chuyển
+
+        helicopterX += speed * helicopterDirection;
+        
+        // Trực thăng bay qua và bay lại
+        if (helicopterDirection === 1 && helicopterX > containerWidth + 50) {
+            helicopterDirection = -1; // Đổi hướng sang trái
+            helicopterX = containerWidth + 50;
+            helicopterElement.style.transform = 'scaleX(-1)'; // Lật ngược icon
+        } else if (helicopterDirection === -1 && helicopterX < -200) {
+            helicopterDirection = 1; // Đổi hướng sang phải
+            helicopterX = -200;
+            helicopterElement.style.transform = 'scaleX(1)'; // Quay lại icon ban đầu
+        }
+
+        helicopterElement.style.left = helicopterX + 'px';
+
+        requestAnimationFrame(animateHelicopter);
+    }
+
+
+    // --- Logic BSM Calculator ---
+
+    function updateCalculator() {
+        const S0 = parseFloat(document.getElementById('input-s0').value) || 0;
+        const X = parseFloat(document.getElementById('input-x').value) || 0;
+        const T = parseFloat(document.getElementById('input-t').value) || 0;
+        const r = parseFloat(document.getElementById('input-r').value) || 0;
+        const sigma = parseFloat(document.getElementById('input-sigma').value) || 0;
+
+        document.getElementById('sigma-value').textContent = `${sigma}%`;
+
+        // Tính toán giá Call Option
+        const callPrice = calculateBSM(S0, X, T, r, sigma);
+        
+        // Hiển thị kết quả
+        const resultElement = document.getElementById('result-c');
+        resultElement.textContent = `$${callPrice.toFixed(2)}`;
+
+        // Thay đổi màu sắc kết quả theo giá trị
+        if (callPrice > 10) {
+            resultElement.classList.replace('text-yellow-400', 'text-green-400');
+            resultElement.classList.replace('text-red-400', 'text-green-400');
+        } else if (callPrice < 1) {
+             resultElement.classList.replace('text-green-400', 'text-yellow-400');
+             resultElement.classList.replace('text-red-400', 'text-yellow-400');
+        } else {
+            resultElement.classList.replace('text-yellow-400', 'text-green-400');
+             resultElement.classList.replace('text-red-400', 'text-green-400');
+        }
+    }
+
+
+    // --- Logic Drag and Drop (Slide 27) ---
+    
+    const correctMap = {
+        'drag-s0': 's0',
+        'drag-x': 'x',
+        'drag-sigma': 'sigma',
+        'drag-t': 't'
+    };
+    
+    function initDragAndDrop() {
+        const draggables = document.querySelectorAll('.draggable');
+        const dropzones = document.querySelectorAll('.dropzone');
+        
+        draggables.forEach(draggable => {
+            draggable.addEventListener('dragstart', (e) => {
+                e.dataTransfer.setData('text/plain', e.target.id);
+            });
+        });
+
+        dropzones.forEach(dropzone => {
+            dropzone.addEventListener('dragover', (e) => {
+                e.preventDefault(); // Cho phép thả
+            });
+
+            dropzone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                const data = e.dataTransfer.getData('text/plain');
+                const draggedElement = document.getElementById(data);
+                
+                // Kiểm tra xem đã có phần tử nào trong dropzone chưa
+                if (dropzone.querySelector('.draggable')) {
+                    // Nếu có, đẩy phần tử cũ về container gốc
+                    document.getElementById('variables-container').appendChild(dropzone.querySelector('.draggable'));
+                }
+
+                dropzone.appendChild(draggedElement);
+                checkDragAndDrop();
+            });
+        });
+    }
+
+    function checkDragAndDrop() {
+        const dropzones = document.querySelectorAll('.dropzone');
+        let correctCount = 0;
+
+        dropzones.forEach(dropzone => {
+            const droppedElement = dropzone.querySelector('.draggable');
+            const expectedVar = dropzone.getAttribute('data-variable');
+            
+            if (droppedElement && correctMap[droppedElement.id] === expectedVar) {
+                dropzone.style.borderColor = '#16a085'; // Màu xanh lá - Đúng
+                correctCount++;
+            } else {
+                dropzone.style.borderColor = '#e74c3c'; // Màu đỏ - Sai
+            }
+        });
+
+        const feedbackElement = document.getElementById('drag-drop-feedback');
+        if (correctCount === 4) {
+            feedbackElement.textContent = "CHÚC MỪNG! Bạn đã ghép đúng tất cả các biến số!";
+            feedbackElement.classList.remove('text-red-400');
+            feedbackElement.classList.add('text-green-400');
+        } else {
+            feedbackElement.textContent = `Bạn đã ghép đúng ${correctCount}/4 biến số. Cố gắng lên!`;
+            feedbackElement.classList.remove('text-green-400');
+            feedbackElement.classList.add('text-red-400');
+        }
+    }
+
+
+    // --- Logic Pháo Hoa (Firework) ---
+    
+    const canvas = document.getElementById('fireworks-canvas');
+    const ctx = canvas.getContext('2d');
+    let particles = [];
+    let fireworkInterval;
+
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x;
+            this.y = y;
+            this.color = color;
+            this.velocity = {
+                x: (Math.random() - 0.5) * 5,
+                y: (Math.random() - 0.5) * 5
+            };
+            this.alpha = 1;
+            this.friction = 0.99;
+            this.gravity = 0.05;
+            this.radius = Math.random() * 2 + 1;
+        }
+
+        update() {
+            this.velocity.x *= this.friction;
+            this.velocity.y *= this.friction;
+            this.velocity.y += this.gravity;
+            this.x += this.velocity.x;
+            this.y += this.velocity.y;
+            this.alpha -= 0.01;
+        }
+
+        draw() {
+            ctx.save();
+            ctx.globalAlpha = this.alpha;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+            ctx.fillStyle = this.color;
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    function createFirework(x, y) {
+        const hue = Math.random() * 360;
+        const color = `hsl(${hue}, 100%, 50%)`;
+        const particleCount = 50 + Math.random() * 50;
+
+        for (let i = 0; i < particleCount; i++) {
+            particles.push(new Particle(x, y, color));
+        }
+    }
+
+    function animateFireworksLoop() {
+        ctx.fillStyle = 'rgba(13, 17, 23, 0.05)'; // Trail effect
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+            particles[i].update();
+            particles[i].draw();
+
+            if (particles[i].alpha <= 0) {
+                particles.splice(i, 1);
+            }
+        }
+
+        requestAnimationFrame(animateFireworksLoop);
+    }
+    
+    function startFireworks() {
+        if (fireworkInterval) clearInterval(fireworkInterval);
+        particles = []; // Clear previous particles
+        animateFireworksLoop();
+        fireworkInterval = setInterval(() => {
+            const x = Math.random() * canvas.width;
+            const y = canvas.height * 0.7; // Bắn từ dưới lên
+            createFirework(x, y);
+        }, 500); // Bắn pháo hoa mỗi 0.5 giây
+    }
+
+    function stopFireworks() {
+        if (fireworkInterval) {
+            clearInterval(fireworkInterval);
+            fireworkInterval = null;
+        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+
+</script>
+
+</body>
+</html>
